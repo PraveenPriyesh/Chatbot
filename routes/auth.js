@@ -1,35 +1,13 @@
 
-import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import auth, { SECRET } from "../middleware/auth.js";
-import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import User from "../models/User.js";
 
 const router = Router();
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const usersFile = path.join(__dirname, "../data/users.json");
-
-async function getUsers() {
-  try {
-    const data = await readFile(usersFile, "utf8");
-    return JSON.parse(data);
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      await writeFile(usersFile, "[]");
-      return [];
-    }
-    throw error;
-  }
-}
-
-async function saveUsers(users) {
-  await writeFile(usersFile, JSON.stringify(users, null, 2));
-}
-
+// Register
 router.post("/register", async (req, res) => {
   try {
     const { name, email, password } = req.body;
@@ -40,10 +18,13 @@ router.post("/register", async (req, res) => {
       });
     }
 
-    const users = await getUsers();
     const normalizedEmail = email.toLowerCase().trim();
 
-    if (users.find(user => user.email === normalizedEmail)) {
+    const existingUser = await User.findOne({
+      email: normalizedEmail
+    });
+
+    if (existingUser) {
       return res.status(409).json({
         message: "Email already registered"
       });
@@ -51,19 +32,15 @@ router.post("/register", async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const user = {
-      _id: randomUUID(),
+    const user = await User.create({
       name: name.trim(),
       email: normalizedEmail,
       password: hashedPassword,
-      lastSeen: new Date().toISOString()
-    };
-
-    users.push(user);
-    await saveUsers(users);
+      lastSeen: new Date()
+    });
 
     const token = jwt.sign(
-      { userId: user._id },
+      { userId: user._id.toString() },
       SECRET,
       { expiresIn: "7d" }
     );
@@ -79,28 +56,40 @@ router.post("/register", async (req, res) => {
 
   } catch (error) {
     console.error("Registration error:", error);
-    return res.status(500).json({ message: "Registration failed" });
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        message: "Email already registered"
+      });
+    }
+
+    return res.status(500).json({
+      message: "Registration failed"
+    });
   }
 });
 
+// Login
 router.post("/login", async (req, res) => {
   try {
     const email = req.body.email?.toLowerCase().trim();
-    const users = await getUsers();
+    const password = req.body.password || "";
 
-    const user = users.find(u => u.email === email);
+    const user = await User.findOne({
+      email
+    }).select("+password");
 
-    if (!user || !(await bcrypt.compare(
-      req.body.password || "",
-      user.password
-    ))) {
+    if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({
         message: "Incorrect email or password"
       });
     }
 
+    user.lastSeen = new Date();
+    await user.save();
+
     const token = jwt.sign(
-      { userId: user._id },
+      { userId: user._id.toString() },
       SECRET,
       { expiresIn: "7d" }
     );
@@ -116,17 +105,22 @@ router.post("/login", async (req, res) => {
 
   } catch (error) {
     console.error("Login error:", error);
-    return res.status(500).json({ message: "Login failed" });
+
+    return res.status(500).json({
+      message: "Login failed"
+    });
   }
 });
 
+// Get logged-in user
 router.get("/me", auth, async (req, res) => {
   try {
-    const users = await getUsers();
-    const user = users.find(u => u._id === req.userId);
+    const user = await User.findById(req.userId);
 
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({
+        message: "User not found"
+      });
     }
 
     return res.json({
@@ -137,7 +131,10 @@ router.get("/me", auth, async (req, res) => {
 
   } catch (error) {
     console.error("User lookup error:", error);
-    return res.status(500).json({ message: "User lookup failed" });
+
+    return res.status(500).json({
+      message: "User lookup failed"
+    });
   }
 });
 

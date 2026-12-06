@@ -2,6 +2,7 @@
 import express from "express";
 import http from "http";
 import cors from "cors";
+import mongoose from "mongoose";
 import { Server } from "socket.io";
 
 import authRoutes from "./routes/auth.js";
@@ -19,7 +20,7 @@ app.use(cors({ origin: CLIENT_URL }));
 app.use(express.json({ limit: "8mb" }));
 
 app.get("/", (req, res) => {
-  res.send("Messenger API is running without MongoDB");
+  res.send("VibeChat API is running with MongoDB");
 });
 
 app.use("/api/auth", authRoutes);
@@ -37,6 +38,19 @@ app.set("io", io);
 
 configureSocket(io);
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server running on port ${PORT}`);
-});
+async function startServer() {
+  try {
+    await mongoose.connect(process.env.MONGO_URI);
+
+    console.log("MongoDB connected successfully");
+
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("MongoDB connection failed:", error.message);
+    process.exit(1);
+  }
+}
+
+startServer();
