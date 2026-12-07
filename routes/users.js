@@ -10,7 +10,7 @@ router.get("/", auth, async (req, res) => {
     const availableUsers = await User.find({
       _id: { $ne: req.userId }
     })
-      .select("_id name email avatar lastSeen createdAt")
+      .select("_id name avatar lastSeen createdAt")
       .sort({ createdAt: -1 })
       .lean();
 
