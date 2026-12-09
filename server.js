@@ -1,4 +1,6 @@
 
+import "dotenv/config";
+
 import express from "express";
 import http from "http";
 import cors from "cors";
@@ -40,6 +42,10 @@ configureSocket(io);
 
 async function startServer() {
   try {
+    if (!process.env.MONGO_URI) {
+      throw new Error("MONGO_URI is missing from backend/.env");
+    }
+
     await mongoose.connect(process.env.MONGO_URI);
 
     console.log("MongoDB connected successfully");
@@ -48,7 +54,7 @@ async function startServer() {
       console.log(`Server running on port ${PORT}`);
     });
   } catch (error) {
-    console.error("MongoDB connection failed:", error.message);
+    console.error("Backend startup failed:", error.message);
     process.exit(1);
   }
 }
